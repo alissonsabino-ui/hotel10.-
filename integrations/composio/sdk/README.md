@@ -13,19 +13,19 @@ This is an isolated Node.js ESM integration package. It does not assume the repo
 From this directory:
 
 ```bash
-npm install
-npm run check
-npm test
+pnpm install
+pnpm check
+pnpm test
 ```
 
-The dependency is pinned exactly to `@composio/core@0.36.0`.
+The dependency is pinned exactly to `@composio/core@0.36.0`; `pnpm-lock.yaml` records the resolved dependency graph.
 
 ## Live, read-only smoke test
 
 Set `COMPOSIO_API_KEY` in the local environment or secret manager (never in source control), then run:
 
 ```bash
-npm run smoke
+pnpm smoke
 ```
 
 The smoke test calls only `connectedAccounts.list({ toolkitSlugs: ["github"], limit: 100 })`. It does not create sessions, initiate OAuth, change accounts, execute GitHub writes, or deploy anything.
