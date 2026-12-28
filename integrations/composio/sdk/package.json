@@ -1,0 +1,14 @@
+{
+  "name": "@hotel10/composio-integration",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.22.3" },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/client.mjs && node --check src/smoke.mjs",
+    "smoke": "node src/smoke.mjs"
+  },
+  "dependencies": {
+    "@composio/core": "0.36.0"
+  }
+}
