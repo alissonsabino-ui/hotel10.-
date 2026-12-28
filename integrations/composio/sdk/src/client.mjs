@@ -51,19 +51,47 @@ export async function createComposioClient({
   return new SDK(config);
 }
 
-export async function listGitHubConnections(client) {
+export async function listGitHubConnections(client, { pageSize = 100, maxPages = 100 } = {}) {
   if (!client?.connectedAccounts?.list) {
     throw new Error("Composio connectedAccounts.list is unavailable.");
   }
-  const response = await client.connectedAccounts.list({
-    toolkitSlugs: ["github"],
-    limit: 100,
-  });
-  if (!response || typeof response !== "object" || !Array.isArray(response.items)) {
-    throw new Error("Unrecognized connected-accounts response shape; refusing to infer connection status.");
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new Error("pageSize must be an integer between 1 and 100.");
+  }
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 1000) {
+    throw new Error("maxPages must be an integer between 1 and 1000.");
   }
 
-  const active = response.items.filter(
+  const items = [];
+  const seenCursors = new Set();
+  let cursor;
+  let pages = 0;
+
+  do {
+    const response = await client.connectedAccounts.list({
+      toolkitSlugs: ["github"],
+      limit: pageSize,
+      ...(cursor ? { cursor } : {}),
+    });
+    if (!response || typeof response !== "object" || !Array.isArray(response.items)) {
+      throw new Error("Unrecognized connected-accounts response shape; refusing to infer connection status.");
+    }
+    items.push(...response.items);
+    pages += 1;
+
+    const nextCursor = response.nextCursor || undefined;
+    if (!nextCursor) break;
+    if (seenCursors.has(nextCursor)) {
+      throw new Error("Composio returned a repeated pagination cursor; stopping to prevent an infinite loop.");
+    }
+    if (pages >= maxPages) {
+      throw new Error("Maximum pagination limit reached; results are incomplete and cannot be reported as fully checked.");
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  } while (cursor);
+
+  const active = items.filter(
     (item) =>
       item?.status === "ACTIVE" &&
       item?.toolkit?.slug === "github" &&
@@ -72,12 +100,13 @@ export async function listGitHubConnections(client) {
 
   return {
     toolkit: "github",
-    checked: response.items.length,
+    checked: items.length,
+    pages,
     active: active.length,
     accounts: active.map((item) => ({
       status: item.status,
       toolkit: item.toolkit.slug,
     })),
-    hasMore: Boolean(response.nextCursor),
+    complete: true,
   };
 }

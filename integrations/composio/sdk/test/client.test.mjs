@@ -78,6 +78,7 @@ test("lists active GitHub connections and returns minimal metadata", async () =>
             { status: "ACTIVE", isDisabled: true, toolkit: { slug: "github" } },
           ],
           nextCursor: null,
+          totalPages: 1,
         };
       },
     },
@@ -88,6 +89,56 @@ test("lists active GitHub connections and returns minimal metadata", async () =>
   assert.deepEqual(result.accounts, [{ status: "ACTIVE", toolkit: "github" }]);
   assert.equal(JSON.stringify(result).includes("secret"), false);
   assert.equal(JSON.stringify(result).includes("private-id"), false);
+  assert.equal(result.complete, true);
+});
+
+test("paginates through every page", async () => {
+  const calls = [];
+  const client = {
+    connectedAccounts: {
+      async list(input) {
+        calls.push(input);
+        if (!input.cursor) {
+          return {
+            items: [{ status: "ACTIVE", toolkit: { slug: "github" } }],
+            nextCursor: "cursor-2",
+            totalPages: 2,
+          };
+        }
+        return {
+          items: [{ status: "INACTIVE", toolkit: { slug: "github" } }],
+          nextCursor: null,
+          totalPages: 2,
+        };
+      },
+    },
+  };
+  const result = await listGitHubConnections(client, { pageSize: 1 });
+  assert.deepEqual(calls, [
+    { toolkitSlugs: ["github"], limit: 1 },
+    { toolkitSlugs: ["github"], limit: 1, cursor: "cursor-2" },
+  ]);
+  assert.equal(result.checked, 2);
+  assert.equal(result.pages, 2);
+  assert.equal(result.active, 1);
+  assert.equal(result.complete, true);
+});
+
+test("stops on repeated cursors", async () => {
+  const client = { connectedAccounts: { list: async () => ({
+    items: [], nextCursor: "same", totalPages: 2,
+  }) } };
+  await assert.rejects(listGitHubConnections(client), /repeated pagination cursor/);
+});
+
+test("refuses to report incomplete results after max page limit", async () => {
+  const client = { connectedAccounts: { list: async () => ({
+    items: [], nextCursor: "more", totalPages: 2,
+  }) } };
+  await assert.rejects(
+    listGitHubConnections(client, { maxPages: 1 }),
+    /results are incomplete/
+  );
 });
 
 test("fails closed on unknown API response shapes", async () => {
@@ -95,4 +146,10 @@ test("fails closed on unknown API response shapes", async () => {
     listGitHubConnections({ connectedAccounts: { list: async () => ({ results: [] }) } }),
     /Unrecognized connected-accounts response shape/
   );
+});
+
+test("validates pagination limits", async () => {
+  const client = { connectedAccounts: { list: async () => ({ items: [], nextCursor: null }) } };
+  await assert.rejects(listGitHubConnections(client, { pageSize: 101 }), /pageSize/);
+  await assert.rejects(listGitHubConnections(client, { maxPages: 1001 }), /maxPages/);
 });
