@@ -2,34 +2,69 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createComposioClient, listGitHubConnections } from "../src/client.mjs";
 
-test("requires a project API key before loading the SDK", async () => {
+test("requires credentials", async () => {
   await assert.rejects(
-    createComposioClient({ env: {}, ComposioClass: class { constructor() { assert.fail("must not construct"); } } }),
-    /COMPOSIO_API_KEY is missing/
+    createComposioClient({ env: {}, ComposioClass: class {} }),
+    /Missing Composio credentials/
   );
 });
 
-test("rejects user keys in the project-key slot", async () => {
-  await assert.rejects(
-    createComposioClient({ env: { COMPOSIO_API_KEY: "uak_example" }, ComposioClass: class {} }),
-    /cannot be used as a project API key/
-  );
-});
-
-test("constructs the SDK with the project key without logging it", async () => {
+test("project key creates project-scoped SDK client", async () => {
   let received;
-  class FakeComposio {
-    constructor(config) { received = config; }
-  }
+  class FakeComposio { constructor(config) { received = config; } }
   const client = await createComposioClient({
-    env: { COMPOSIO_API_KEY: "ak_test_only" },
+    env: { COMPOSIO_API_KEY: "ak_project_test" },
     ComposioClass: FakeComposio,
   });
   assert.ok(client instanceof FakeComposio);
-  assert.deepEqual(received, { apiKey: "ak_test_only" });
+  assert.deepEqual(received, { apiKey: "ak_project_test" });
 });
 
-test("lists only active GitHub connections and returns minimal metadata", async () => {
+test("user key creates user-only client scoped to consumer project", async () => {
+  let received;
+  class FakeComposio { constructor(config) { received = config; } }
+  const client = await createComposioClient({
+    env: {
+      COMPOSIO_USER_API_KEY: "uak_user_test",
+      COMPOSIO_ORG_ID: "org_example",
+      COMPOSIO_PROJECT_ID: "proj_example",
+    },
+    ComposioClass: FakeComposio,
+  });
+  assert.ok(client instanceof FakeComposio);
+  assert.deepEqual(received, {
+    apiKey: null,
+    userApiKey: "uak_user_test",
+    orgId: "org_example",
+    projectId: "proj_example",
+  });
+});
+
+test("rejects missing or malformed user scope", async () => {
+  for (const env of [
+    { COMPOSIO_USER_API_KEY: "uak_user_test" },
+    { COMPOSIO_USER_API_KEY: "uak_user_test", COMPOSIO_ORG_ID: "uuid", COMPOSIO_PROJECT_ID: "uuid" },
+    { COMPOSIO_USER_API_KEY: "uak_user_test", COMPOSIO_ORG_ID: "org_example" },
+  ]) {
+    await assert.rejects(createComposioClient({ env, ComposioClass: class {} }));
+  }
+});
+
+test("rejects ambiguous credential mode and misplaced user key", async () => {
+  await assert.rejects(
+    createComposioClient({
+      env: { COMPOSIO_API_KEY: "ak_project_test", COMPOSIO_USER_API_KEY: "uak_user_test" },
+      ComposioClass: class {},
+    }),
+    /exactly one/
+  );
+  await assert.rejects(
+    createComposioClient({ env: { COMPOSIO_API_KEY: "uak_user_test" }, ComposioClass: class {} }),
+    /cannot be used as COMPOSIO_API_KEY/
+  );
+});
+
+test("lists active GitHub connections and returns minimal metadata", async () => {
   let query;
   const client = {
     connectedAccounts: {
@@ -40,7 +75,9 @@ test("lists only active GitHub connections and returns minimal metadata", async 
             { status: "ACTIVE", toolkit: { slug: "github" }, id: "private-id", token: "secret" },
             { status: "INACTIVE", toolkit: { slug: "github" } },
             { status: "ACTIVE", toolkit: { slug: "slack" } },
+            { status: "ACTIVE", isDisabled: true, toolkit: { slug: "github" } },
           ],
+          nextCursor: null,
         };
       },
     },

@@ -1,28 +1,28 @@
 # Hotel10 — Composio SDK 0.36.0
 
-This is an isolated Node.js ESM integration package. It does not assume the repository root is an application runtime: the current repository root contains architecture documentation and integration checks, not a root package manifest.
+Isolated Node.js ESM integration package. The repository root is not assumed to be an application runtime.
 
 ## Requirements
 
 - Node.js 22.22.3 or newer.
-- A Composio **project API key** stored in the server's secret manager as `COMPOSIO_API_KEY`.
-- Existing GitHub connected account in the same Composio project.
+- One of these server-side credential modes:
+  - **Preferred:** `COMPOSIO_API_KEY` — project API key for one Composio project.
+  - **Consumer project:** `COMPOSIO_USER_API_KEY`, `COMPOSIO_ORG_ID`, and `COMPOSIO_PROJECT_ID` — user key plus organization/project nano IDs. Never send a `uak_...` key as a project key.
+- The GitHub connection must exist in the same Composio project scope being queried.
 
 ## Install and validate
 
-From this directory:
-
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm check
 pnpm test
 ```
 
-The dependency is pinned exactly to `@composio/core@0.36.0`; `pnpm-lock.yaml` records the resolved dependency graph.
+The dependency is pinned to `@composio/core@0.36.0`.
 
-## Live, read-only smoke test
+## Live read-only smoke test
 
-Set `COMPOSIO_API_KEY` in the local environment or secret manager (never in source control), then run:
+Configure exactly one authentication mode in the local environment or server secret manager (never commit credentials), then:
 
 ```bash
 pnpm smoke
@@ -30,20 +30,21 @@ pnpm smoke
 
 The smoke test calls only `connectedAccounts.list({ toolkitSlugs: ["github"], limit: 100 })`. It does not create sessions, initiate OAuth, change accounts, execute GitHub writes, or deploy anything.
 
-## Authentication boundary
+## Consumer project scope
 
-- This package accepts a project API key only.
-- It explicitly rejects a `uak_...` user key in the project-key slot.
-- The consumer-project flow is separate and requires a user API key plus both organization and consumer-project nano IDs. Do not guess those IDs or silently broaden the credential scope.
-- The GitHub connection visible in ChatGPT's hosted Composio MCP is not proof that the same connection is available in this SDK project's account scope. The live smoke test must establish that independently.
+For user-key mode, the SDK requires both nano IDs: `org_...` and `proj_...`. Resolve them using Composio's documented consumer-project resolve endpoint with the user API key and organization nano ID. Do not guess IDs. A UUID is not a valid substitute.
 
-## Current limitations
+## Current status and boundaries
 
-The repository does not contain a root application manifest or a confirmed Worker runtime entrypoint. This package is therefore a reusable, separately installable integration module, not a production deployment. Do not import it into a Cloudflare Worker until the Worker entrypoint, runtime compatibility, secret bindings, and project API key scope have been verified.
+- The package and offline tests are committed on an isolated integration branch.
+- A hosted Composio MCP connection to GitHub is already verified separately; that does not prove the SDK's credential/project scope.
+- The current execution sandbox has no Composio project/user API key, so a live SDK smoke test cannot yet be authenticated here.
+- No root app entrypoint or confirmed Cloudflare Worker runtime was identified. This package is not deployed and must not be imported into a Worker until its runtime and secret bindings are verified.
+- No production branch, Cloudflare resource, permissions, or public endpoint is changed.
 
 ## Official references
 
+- https://docs.composio.dev/reference/authenticating-to-composio
+- https://docs.composio.dev/docs/consumer-agents
 - https://docs.composio.dev/reference/sdk-reference/typescript
 - https://docs.composio.dev/reference/sdk-reference/typescript/connected-accounts
-- https://docs.composio.dev/reference/authenticating-to-composio
-- https://www.npmjs.com/package/@composio/core
